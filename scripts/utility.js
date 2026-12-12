@@ -64,13 +64,15 @@ export function formatCountdown(ms) {
 }
 
 // Toolbar-badge formatting — at most 4 chars Chrome reliably renders.
-// Minutes only ("45m", "125m"): the hours-and-minutes form ("2:05h") was five
-// characters and overflowed the badge. Past 999 minutes (only in far-north
-// summers or winters) the "m" is dropped so it still fits ("1040").
+// Up to 3 hours: minutes ("45m", "180m"). Over 3 hours: whole hours, rounded
+// down so the badge never shows more time than is left ("3h" until the wait
+// drops to 180 minutes, then "180m"). The old "2:05h" form was five
+// characters and overflowed the badge.
 export function formatBadge(ms) {
     if (ms <= 0) return "";
     const totalMin = Math.ceil(ms / 60_000);
-    return totalMin < 1000 ? `${totalMin}m` : String(Math.min(totalMin, 9999));
+    if (totalMin <= 180) return `${totalMin}m`;
+    return `${Math.min(Math.floor(totalMin / 60), 999)}h`;
 }
 
 // "14 Dhū al-Qaʿdah 1447 AH"
