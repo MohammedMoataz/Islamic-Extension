@@ -9,6 +9,11 @@ const AZKAR_URL =
     "56df51279ab6eb86dc2f6202c7de26c8948331c1/azkar.json";
 
 const AZKAR_TTL = 30 * 24 * 60 * 60 * 1000;
+// v2: entries cached under the old key were normalised before the morning
+// azkar fix (blank card, "stop" card, four azkar missing), so they are not
+// reused while the network is up. They stay the last-resort offline fallback.
+const AZKAR_KEY = "azkar:nawaf:v2";
+const AZKAR_KEY_OLD = "azkar:nawaf";
 const COUNTS_KEY = "azkarCounts";
 
 // Returns:
@@ -20,7 +25,7 @@ const COUNTS_KEY = "azkarCounts";
 // Normalises both the object-of-arrays and array-of-objects shapes the
 // upstream has used at different times.
 export async function fetchAzkar() {
-    const cached = await cacheGet("azkar:nawaf");
+    const cached = await cacheGet(AZKAR_KEY);
     if (Array.isArray(cached) && cached.length > 0 && cached[0].items) return cached;
 
     try {
@@ -32,11 +37,14 @@ export async function fetchAzkar() {
             if (!arr.length) throw new Error("Malformed azkar response");
             return arr;
         });
-        await cacheSet("azkar:nawaf", grouped, AZKAR_TTL);
+        await cacheSet(AZKAR_KEY, grouped, AZKAR_TTL);
+        await chrome.storage.local.remove(AZKAR_KEY_OLD);
         return grouped;
     } catch (err) {
-        const stale = await cacheGet("azkar:nawaf", { staleOk: true });
-        if (Array.isArray(stale) && stale.length > 0 && stale[0].items) return stale;
+        for (const key of [AZKAR_KEY, AZKAR_KEY_OLD]) {
+            const stale = await cacheGet(key, { staleOk: true });
+            if (Array.isArray(stale) && stale.length > 0 && stale[0].items) return stale;
+        }
         throw err;
     }
 }
@@ -46,26 +54,51 @@ function normalise(json) {
     if (json && typeof json === "object" && !Array.isArray(json)) {
         return Object.entries(json).map(([category, items]) => ({
             category,
-            items: (items || []).map(normaliseItem)
+            items: cleanItems(items)
         }));
     }
     // Shape B — [ {category, count, zekr, ...}, ... ]
     if (Array.isArray(json)) {
         const buckets = new Map();
-        for (const raw of json) {
+        for (const raw of (json || []).flat(Infinity)) {
+            if (isPlaceholder(raw)) continue;
             const cat = raw.category || raw.title || "Other";
             if (!buckets.has(cat)) buckets.set(cat, []);
             buckets.get(cat).push(normaliseItem(raw));
         }
-        return [...buckets.entries()].map(([category, items]) => ({ category, items }));
+        return [...buckets.entries()].map(([category, items]) => ({
+            category,
+            items: items.filter((it) => it.zekr)
+        }));
     }
     return [];
+}
+
+// The pinned bundle has two quirks in "أذكار الصباح": its first four azkar
+// (starting with "أصبحنا وأصبح الملك لله") sit in a nested array, which used to
+// render as one blank card and hide all four, and a placeholder record whose
+// fields all read "stop" rendered as a dhikr. Flatten, drop placeholders, and
+// drop anything left without text.
+function cleanItems(items) {
+    return (Array.isArray(items) ? items.flat(Infinity) : [])
+        .filter((raw) => !isPlaceholder(raw))
+        .map(normaliseItem)
+        .filter((it) => it.zekr);
+}
+
+function isPlaceholder(raw) {
+    if (!raw || typeof raw !== "object") return true;
+    const vals = ["category", "content", "zekr", "count"]
+        .map((k) => raw[k])
+        .filter((v) => v != null)
+        .map((v) => String(v).trim().toLowerCase());
+    return vals.length > 0 && vals.every((v) => v === "stop");
 }
 
 function normaliseItem(raw) {
     if (!raw || typeof raw !== "object") return { zekr: "", count: 1, description: "", reference: "" };
 
-    const zekr = pickString(raw, [
+    let zekr = pickString(raw, [
         "zekr", "text", "content", "dhikr", "arabic", "arab", "body", "ar",
         "الذكر", "النص", "نص", "الزكر"
     ]);
@@ -73,11 +106,18 @@ function normaliseItem(raw) {
         "description", "desc", "note", "info", "title", "name",
         "الوصف", "الاسم"
     ]);
-    const reference = pickString(raw, [
+    const rawReference = pickString(raw, [
         "reference", "source", "ref", "narrator", "hadith",
         "المرجع", "المصدر"
     ]);
     const count = parseCount(raw.count ?? raw.repetitions ?? raw.times ?? raw.repeat ?? raw.vc ?? raw.العدد ?? raw.المرات);
+
+    // Quranic duas carry their reference twice: at the end of the text and in
+    // the reference field (as ". [البقرة - 201]."). Show it once, below.
+    const reference = rawReference.replace(/^[\s.،,-]+/, "");
+    if (reference && zekr.endsWith(reference) && zekr.length > reference.length) {
+        zekr = zekr.slice(0, -reference.length).trim();
+    }
 
     return { zekr, count, description, reference };
 }
@@ -125,10 +165,15 @@ function cleanText(s) {
     //    "أدعية الأنبياء") store the dhikr like
     //      "\n', '\"text…\". [ref]\n', '\n', '\n', '\n', '"
     //    Naive cleanup yields a salad of "," fragments. Require each surviving
-    //    item to contain at least one letter (Arabic or Latin), otherwise it's
+    //    item to contain at least one letter or digit, otherwise it's
     //    just leftover separator characters.
+    //
+    //    Split on the "', '" separators rather than matching '…' pairs: the
+    //    first item has no opening quote, so pair-matching is off by one and
+    //    captured only the separators, which left every dua in those two
+    //    categories blank.
     if (/'\s*,\s*'/.test(str)) {
-        const items = [...str.matchAll(/'((?:\\'|[^'])*)'/g)].map((m) => m[1]);
+        const items = str.split(/'\s*,\s*'/).map((it) => it.replace(/^'|'$/g, ""));
         if (items.length) {
             const cleaned = items
                 .map((it) => it
@@ -136,10 +181,11 @@ function cleanText(s) {
                     .replace(/\\r/g, " ")
                     .replace(/\\t/g, " ")
                     .replace(/\\"/g, '"')
+                    .replace(/"/g, "")   // the dua's own quote marks
                     .replace(/[\r\n\t]+/g, " ")
                     .trim()
                 )
-                .filter((it) => /[؀-ۿA-Za-z]/.test(it));
+                .filter((it) => /[؀-ۿA-Za-z0-9]/.test(it));
             str = cleaned.join(" ");
         }
     }
