@@ -9,11 +9,15 @@ const AZKAR_URL =
     "56df51279ab6eb86dc2f6202c7de26c8948331c1/azkar.json";
 
 const AZKAR_TTL = 30 * 24 * 60 * 60 * 1000;
-// v2: entries cached under the old key were normalised before the morning
-// azkar fix (blank card, "stop" card, four azkar missing), so they are not
-// reused while the network is up. They stay the last-resort offline fallback.
+// v2: lists cached under the old key were normalised before the morning azkar
+// fix (blank card, "stop" card, four azkar missing) and number their items
+// differently, so they are never served again.
 const AZKAR_KEY = "azkar:nawaf:v2";
 const AZKAR_KEY_OLD = "azkar:nawaf";
+// The per-day counter and notified stores identify a dhikr by its index in
+// the list fetchAzkar returns. Records written under another layout point at
+// different azkar, so they are dropped when read.
+const AZKAR_LAYOUT = 2;
 const COUNTS_KEY = "azkarCounts";
 
 // Returns:
@@ -37,14 +41,18 @@ export async function fetchAzkar() {
             if (!arr.length) throw new Error("Malformed azkar response");
             return arr;
         });
-        await cacheSet(AZKAR_KEY, grouped, AZKAR_TTL);
-        await chrome.storage.local.remove(AZKAR_KEY_OLD);
+        try {
+            // Best effort: a failed write (e.g. storage full) must not replace
+            // the list we just fetched with a stale one.
+            await cacheSet(AZKAR_KEY, grouped, AZKAR_TTL);
+            await chrome.storage.local.remove(AZKAR_KEY_OLD);
+        } catch (err) {
+            console.warn("azkar: cache write failed", err?.message ?? err);
+        }
         return grouped;
     } catch (err) {
-        for (const key of [AZKAR_KEY, AZKAR_KEY_OLD]) {
-            const stale = await cacheGet(key, { staleOk: true });
-            if (Array.isArray(stale) && stale.length > 0 && stale[0].items) return stale;
-        }
+        const stale = await cacheGet(AZKAR_KEY, { staleOk: true });
+        if (Array.isArray(stale) && stale.length > 0 && stale[0].items) return stale;
         throw err;
     }
 }
@@ -225,14 +233,16 @@ function parseCount(raw) {
 
 // ---------------------------------------------------------- Counter store
 
-// Shape: { date: "YYYY-MM-DD", counts: { "category:index": remaining } }
+// Shape: { date: "YYYY-MM-DD", layout: 2, counts: { "category:index": remaining } }
 async function readStore() {
     const obj = await chrome.storage.local.get(COUNTS_KEY);
-    return obj[COUNTS_KEY] || { date: null, counts: {} };
+    const store = obj[COUNTS_KEY];
+    if (!store || store.layout !== AZKAR_LAYOUT) return { date: null, counts: {} };
+    return store;
 }
 
 async function writeStore(store) {
-    await chrome.storage.local.set({ [COUNTS_KEY]: store });
+    await chrome.storage.local.set({ [COUNTS_KEY]: { ...store, layout: AZKAR_LAYOUT } });
 }
 
 // Returns the per-day counts map after rolling over if the local day has changed.
@@ -298,11 +308,12 @@ const NOTIFIED_KEY = "azkarNotified";
 
 async function readNotifiedStore() {
     const obj = await chrome.storage.local.get(NOTIFIED_KEY);
-    return obj[NOTIFIED_KEY] || null;
+    const store = obj[NOTIFIED_KEY];
+    return store && store.layout === AZKAR_LAYOUT ? store : null;
 }
 
 async function writeNotifiedStore(store) {
-    await chrome.storage.local.set({ [NOTIFIED_KEY]: store });
+    await chrome.storage.local.set({ [NOTIFIED_KEY]: { ...store, layout: AZKAR_LAYOUT } });
 }
 
 export async function getNotifiedSet(kind) {
