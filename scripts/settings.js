@@ -28,17 +28,20 @@ export const DEFAULT_SETTINGS = {
     theme: "auto"     // "auto" | "light" | "dark"
 };
 
-// hadis-api-id.vercel.app book slugs + canonical names + collection sizes.
+// Hadith book slugs + canonical names + collection sizes. The sizes are the
+// counts the hadith API actually serves (its `total` / `available` field); a
+// larger number here makes the last pages of the browser and some days'
+// Hadith of the Day point at hadiths that don't exist.
 export const HADITH_BOOKS = [
-    { slug: "bukhari",    name: "Sahih al-Bukhari",    total: 7563  },
-    { slug: "muslim",     name: "Sahih Muslim",        total: 5362  },
-    { slug: "abu-dawud",  name: "Sunan Abu Dawud",     total: 4590  },
-    { slug: "tirmidzi",   name: "Jami' at-Tirmidhi",   total: 3956  },
-    { slug: "nasai",      name: "Sunan an-Nasa'i",     total: 5662  },
-    { slug: "ibnu-majah", name: "Sunan Ibn Majah",     total: 4332  },
-    { slug: "malik",      name: "Muwatta Malik",       total: 1851  },
-    { slug: "ahmad",      name: "Musnad Ahmad",        total: 26363 },
-    { slug: "darimi",     name: "Sunan ad-Darimi",     total: 3367  }
+    { slug: "bukhari",    name: "Sahih al-Bukhari",    total: 6638 },
+    { slug: "muslim",     name: "Sahih Muslim",        total: 4930 },
+    { slug: "abu-dawud",  name: "Sunan Abu Dawud",     total: 4419 },
+    { slug: "tirmidzi",   name: "Jami' at-Tirmidhi",   total: 3625 },
+    { slug: "nasai",      name: "Sunan an-Nasa'i",     total: 5364 },
+    { slug: "ibnu-majah", name: "Sunan Ibn Majah",     total: 4285 },
+    { slug: "malik",      name: "Muwatta Malik",       total: 1587 },
+    { slug: "ahmad",      name: "Musnad Ahmad",        total: 4305 },
+    { slug: "darimi",     name: "Sunan ad-Darimi",     total: 2949 }
 ];
 
 // Used as a seed when api.quran.com /resources/recitations is unreachable.

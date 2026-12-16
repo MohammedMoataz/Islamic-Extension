@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Prayer Times Table",
-    "version": "1.9.0",
+    "version": "1.9.1",
     "description": "Prayer times, Qur'an reader with recitation, hadith, azkar tasbih, and live Qur'an radio.",
     "icons": {
         "16": "images/icon-16.png",
@@ -20,6 +20,7 @@
         "https://api.alquran.cloud/*",
         "https://quranenc.com/*",
         "https://api.quran.com/*",
+        "https://hadis-api-id.vercel.app/*",
         "https://api.hadith.gading.dev/*",
         "https://raw.githubusercontent.com/*",
         "https://data-rosy.vercel.app/*"

@@ -39,6 +39,8 @@ Adding English translations from fawaz (`cdn.jsdelivr.net/gh/fawazahmed0/hadith-
 |---|---|---|
 | `GET https://api.hadith.gading.dev/books/{book}?range=START-END` | Range of hadiths from a collection (we fetch 300 at a time) | 7 d, key `hadith:gading:{book}:{networkPage}` |
 
+> **Update (v1.9.1, Dec 2026):** api.hadith.gading.dev started failing its TLS handshake, and hadis-api-id.vercel.app is serving again. `scripts/hadith.js` now tries `GET https://hadis-api-id.vercel.app/hadith/{book}?page=N&limit=300` first and falls back to gading, under the same cache key. Collection sizes in `HADITH_BOOKS` now match what the API serves.
+
 Each hadith in `data.hadiths` has `number`, `arab`, `id`.
 
 ---
